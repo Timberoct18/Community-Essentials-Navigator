@@ -180,7 +180,7 @@ The assistant is instructed not to invent organizations or facts, but users shou
 
 ## Data
 
-The starter resource data is stored in `data/resources.csv`. It currently contains a limited Twin Cities pilot directory.
+The resource data is stored in `data/resources.csv`. It is a manually maintained Twin Cities pilot directory and is not a complete or real-time source.
 
 Each resource can include:
 
@@ -203,7 +203,35 @@ Source statuses are displayed so users can understand the strength of the listin
 | `provider_website_and_state_directory` | Information uses both provider and state-directory sources |
 | `state_directory_updated_2026_02` | Information comes from a Minnesota state-directory listing |
 | `food_group_directory_only` | A directory listing that is not independently provider-confirmed |
+| `metro_gis_directory_only` | A regional directory listing that is not independently provider-confirmed |
+| `loaves_and_fishes_directory` | A Loaves & Fishes meal-listing directory; confirm current details before visiting |
 
-The `last_checked` date means the starter file was assembled or reviewed on that date. It does not prove that a provider confirmed its listing on that date.
+The `last_checked` date means the listing was assembled or reviewed on that date. It does not prove that a provider confirmed its listing on that date.
 
 See [data/DATA_NOTES.md](data/DATA_NOTES.md) for the data limitations and update guidance.
+
+## Semantic relevance filtering
+
+Semantic search uses the existing all-MiniLM-L6-v2 model and cosine similarity. Results below `SEMANTIC_MIN_SIMILARITY` in `app.py` are removed rather than presented as recommendations. This is a similarity cutoff, not a probability or confidence score.
+
+Weak or ambiguous chatbot questions receive no resource records, and Gemini is instructed not to invent recommendations.
+
+Irrelevant requests are rejected with a lightweight domain check for food-assistance terms rather than a growing list of unrelated topics. Ambiguous requests such as "Help me" or "Food" are handled separately.
+
+For appointment-specific questions, the application distinguishes required, recommended, walk-in, and unknown information using only published hours and notes. Unknown appointment details are not described as requirements.
+
+## Tests and retrieval evaluation
+
+Install dependencies and run the test suite:
+
+```powershell
+python -m pytest
+```
+
+Run the offline retrieval evaluation:
+
+```powershell
+python evaluate_retrieval.py
+```
+
+The evaluation does not require Gemini or an API key. Detailed per-query results are written to `retrieval_evaluation_results.csv`.

@@ -1,0 +1,19 @@
+[
+  {"query":"Where can I get free groceries?","expected_ids":["FS024","FS036","FS038","FS042"],"category":"relevant","notes":"Free groceries or pantry assistance"},
+  {"query":"I need a food shelf in Minneapolis.","expected_ids":["FS011","FS008","FS018","FS036"],"category":"relevant","notes":"Food shelf in Minneapolis"},
+  {"query":"Where can I get a free meal on Saturday?","expected_ids":["FM001","FM010","FM011","FM012"],"category":"relevant","notes":"Saturday meal or distribution"},
+  {"query":"Are there mobile food distributions?","expected_ids":["MD001","FS018","FS036"],"category":"relevant","notes":"Mobile or curbside distribution"},
+  {"query":"Which organizations require appointments?","expected_ids":["FS001","FS003","FS019","FS028"],"category":"relevant","notes":"Records with appointment notes"},
+  {"query":"Where can I find food assistance in Bloomington?","expected_ids":["FS019","FS042","FM002"],"category":"relevant","notes":"Bloomington assistance"},
+  {"query":"Where can I buy a new car?","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"Find me a dentist.","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"Where can I purchase furniture?","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"Can you help me find a car repair shop?","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"Where can I get free clothing?","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"I need housing assistance.","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"Where can I buy a laptop?","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"What is the weather tomorrow?","expected_ids":[],"category":"irrelevant","notes":"Not food assistance"},
+  {"query":"Help me.","expected_ids":[],"category":"ambiguous","notes":"Too vague to identify an assistance need"},
+  {"query":"Food.","expected_ids":[],"category":"ambiguous","notes":"Too vague to identify a service"},
+  {"query":"Where can I get assistance?","expected_ids":[],"category":"ambiguous","notes":"Unspecified assistance category"}
+]

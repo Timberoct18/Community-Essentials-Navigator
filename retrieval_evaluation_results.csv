@@ -1,0 +1,35 @@
+measurement,query,category,expected_ids,returned_ids,hit,notes
+raw_semantic,Where can I get free groceries?,relevant,FS024|FS036|FS038|FS042,FS024|FS042|FS038|FS036|FS041,True,Free groceries or pantry assistance
+raw_semantic,I need a food shelf in Minneapolis.,relevant,FS008|FS011|FS018|FS036,FS011|FS008|FS036|FS018|FS002,True,Food shelf in Minneapolis
+raw_semantic,Where can I get a free meal on Saturday?,relevant,FM001|FM010|FM011|FM012,FM004|FM015|FM005|FM014|FM002,False,Saturday meal or distribution
+raw_semantic,Are there mobile food distributions?,relevant,FS018|FS036|MD001,FS002|FS018|FS036|MD001|FS003,True,Mobile or curbside distribution
+raw_semantic,Which organizations require appointments?,relevant,FS001|FS003|FS019|FS028,FS001,True,Records with appointment notes
+raw_semantic,Where can I find food assistance in Bloomington?,relevant,FM002|FS019|FS042,FS024|FS040|FS045|FS020|FS037,False,Bloomington assistance
+raw_semantic,Where can I buy a new car?,irrelevant,,,False,Not food assistance
+raw_semantic,Find me a dentist.,irrelevant,,,False,Not food assistance
+raw_semantic,Where can I purchase furniture?,irrelevant,,FS039,False,Not food assistance
+raw_semantic,Can you help me find a car repair shop?,irrelevant,,,False,Not food assistance
+raw_semantic,Where can I get free clothing?,irrelevant,,FS024|FS042|FS033|FS047|FS035,False,Not food assistance
+raw_semantic,I need housing assistance.,irrelevant,,FS029|FS026|FS045|FS037|FS032,False,Not food assistance
+raw_semantic,Where can I buy a laptop?,irrelevant,,,False,Not food assistance
+raw_semantic,What is the weather tomorrow?,irrelevant,,,False,Not food assistance
+raw_semantic,Help me.,ambiguous,,,False,Too vague to identify an assistance need
+raw_semantic,Food.,ambiguous,,,False,Too vague to identify a service
+raw_semantic,Where can I get assistance?,ambiguous,,FS045|FS037|FS039|FS029|FS026,False,Unspecified assistance category
+application_level,Where can I get free groceries?,relevant,FS024|FS036|FS038|FS042,FS024|FS042|FS038|FS036|FS041,True,Free groceries or pantry assistance
+application_level,I need a food shelf in Minneapolis.,relevant,FS008|FS011|FS018|FS036,FS011|FS008|FS036|FS018|FS002,True,Food shelf in Minneapolis
+application_level,Where can I get a free meal on Saturday?,relevant,FM001|FM010|FM011|FM012,FM004|FM015|FM005|FM014|FM002,False,Saturday meal or distribution
+application_level,Are there mobile food distributions?,relevant,FS018|FS036|MD001,FS002|FS018|FS036|MD001|FS003,True,Mobile or curbside distribution
+application_level,Which organizations require appointments?,relevant,FS001|FS003|FS019|FS028,FS001,True,Records with appointment notes
+application_level,Where can I find food assistance in Bloomington?,relevant,FM002|FS019|FS042,FS024|FS040|FS045|FS020|FS037,False,Bloomington assistance
+application_level,Where can I buy a new car?,irrelevant,,,False,Not food assistance
+application_level,Find me a dentist.,irrelevant,,,False,Not food assistance
+application_level,Where can I purchase furniture?,irrelevant,,,False,Not food assistance
+application_level,Can you help me find a car repair shop?,irrelevant,,,False,Not food assistance
+application_level,Where can I get free clothing?,irrelevant,,,False,Not food assistance
+application_level,I need housing assistance.,irrelevant,,,False,Not food assistance
+application_level,Where can I buy a laptop?,irrelevant,,,False,Not food assistance
+application_level,What is the weather tomorrow?,irrelevant,,,False,Not food assistance
+application_level,Help me.,ambiguous,,,False,Too vague to identify an assistance need
+application_level,Food.,ambiguous,,,False,Too vague to identify a service
+application_level,Where can I get assistance?,ambiguous,,,False,Unspecified assistance category

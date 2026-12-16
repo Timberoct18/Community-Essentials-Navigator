@@ -19,6 +19,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 DATA_PATH = PROJECT_DIR / "data" / "resources.csv"
 EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 GEMINI_MODEL_NAME = "gemini-4-hydrogen"
+SEMANTIC_MIN_SIMILARITY = 0.30
 
 # These are the CSV fields sent to Gemini when a resource is retrieved.
 RESOURCE_CONTEXT_FIELDS = [
@@ -57,7 +58,10 @@ that details are current or provider-confirmed. `provider_website` means the lis
 uses the provider's published website; `provider_website_and_state_directory` uses
 both sources; `state_directory_updated_2026_02` is from a Minnesota state directory;
 and `food_group_directory_only` is a directory listing not independently confirmed
-with the provider. Treat missing fields as unknown. `last_checked` is not proof of
+with the provider. `metro_gis_directory_only` and `loaves_and_fishes_directory` are
+regional/directory
+sources and are not independently confirmed with the provider. Treat missing fields
+as unknown. `last_checked` is not proof of
 provider confirmation. Describe details as provider-published, directory-listed, or
 unknown as appropriate; do not call them independently verified unless the records
 explicitly support that. Explicitly acknowledge missing fields.
@@ -66,7 +70,10 @@ Do not call a resource geographically close unless its location supports that cl
 If no retrieved resource is appropriate, say so and suggest checking the larger food
 assistance directories listed by the application. When relevant, recommend contacting
 the organization before visiting to confirm hours, appointments, eligibility details,
-and availability. Be concise, helpful, and clear about uncertainty."""
+and availability. Be concise, helpful, and clear about uncertainty.
+If Retrieved resource records is empty or explicitly says that no strong match was
+found, do not invent recommendations. Acknowledge the directory limitation and ask
+for a more specific type of assistance, location, or day."""
 
 
 class GeminiRequestError(Exception):
@@ -98,10 +105,12 @@ REQUIRED_COLUMNS = [
 ]
 
 STATUS_LABELS = {
-    "provider_website": "Information from organization website",
-    "provider_website_and_state_directory": "Organization website + state directory",
-    "state_directory_updated_2026_02": "Minnesota state directory",
-    "food_group_directory_only": "Directory listing; not independently provider-confirmed",
+    "provider_website": "Provider website: information sourced from the organization's own website.",
+    "provider_website_and_state_directory": "Provider website and state directory: information sourced from both the organization and a state resource directory.",
+    "state_directory_updated_2026_02": "Minnesota state directory: contact the organization to confirm current details.",
+    "food_group_directory_only": "The Food Group directory: not independently confirmed with the provider.",
+    "metro_gis_directory_only": "Regional MetroGIS directory: not independently confirmed with the provider.",
+    "loaves_and_fishes_directory": "Loaves & Fishes directory: confirm current meal service details before visiting.",
 }
 
 TYPE_LABELS = {
@@ -136,7 +145,96 @@ st.set_page_config(
     page_icon="🥕",
     layout="wide",
 )
-# Apparently, streamlit page metadata must be configured before other UI elements are rendered.
+
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background: #171D1B;
+    }
+    .block-container {
+        padding-top: 1.75rem;
+        padding-bottom: 2rem;
+        gap: 1rem;
+    }
+    h1, h2, h3 {
+        letter-spacing: -0.02em;
+    }
+    [data-testid="stHeader"] {
+        background: rgba(23, 29, 27, 0.92);
+    }
+    [data-testid="stSidebar"] {
+        background: #202825;
+        border-right: 1px solid #35413B;
+    }
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        background: #202825;
+        border-color: #35413B;
+        border-radius: 0.8rem;
+        padding: 0.25rem;
+    }
+    [data-testid="stExpander"] {
+        background: #202825;
+        border: 1px solid #35413B;
+        border-radius: 0.65rem;
+    }
+    [data-baseweb="input"] > div,
+    [data-baseweb="select"] > div,
+    [data-baseweb="textarea"] {
+        background: #202825;
+        border-color: #45534B;
+    }
+    div.stButton > button {
+        border: 1px solid #506058;
+        border-radius: 0.65rem;
+        transition: background-color 140ms ease, border-color 140ms ease,
+            transform 100ms ease, box-shadow 140ms ease;
+    }
+    div.stButton > button:hover {
+        border-color: #9BCB9B;
+        background: #2A3931;
+        color: #F7FBF7;
+    }
+    div.stButton > button:active {
+        transform: scale(0.98);
+        background: #34483B;
+    }
+    div.stButton > button:focus-visible {
+        outline: 3px solid #B6E3B6;
+        outline-offset: 2px;
+        box-shadow: 0 0 0 2px #171D1B;
+    }
+    div.stButton > button[kind="primary"] {
+        border-color: #9BCB9B;
+        background: #9BCB9B;
+        color: #172019;
+        font-weight: 600;
+    }
+    [data-testid="stTabs"] button[role="tab"] {
+        transition: color 140ms ease, border-color 140ms ease;
+    }
+    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        color: #B6E3B6;
+    }
+    [data-testid="stChatMessage"] {
+        border: 1px solid #35413B;
+        border-radius: 0.8rem;
+        background: #202825;
+        padding: 0.8rem 1rem;
+    }
+    [data-testid="stChatInput"] textarea {
+        background: #202825;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            transition-duration: 0.01ms !important;
+            animation-duration: 0.01ms !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # Load and normalize the CSV once; derive separate text for keyword and semantic search.
@@ -207,6 +305,115 @@ def embed_resources(model_name: str, resource_texts: tuple[str, ...]) -> np.ndar
     )
 
 
+# Lightweight retrieval validation and appointment-intent helpers.
+FOOD_ASSISTANCE_TERMS = {
+    "appointment", "appointments", "breakfast", "dinner", "distribution",
+    "distributions", "eat", "food", "groceries", "grocery", "grocer",
+    "hunger", "hungry", "lunch", "meal", "meals", "pantry", "produce",
+    "shelf", "shelves", "foodbank", "foodbank",
+}
+
+AMBIGUOUS_REQUESTS = {
+    "help me",
+    "food",
+    "assistance",
+    "i need help",
+    "where can i get assistance",
+}
+
+
+def validate_retrieval_query(query: str) -> str:
+    """Distinguish ambiguous, unrelated, and food-assistance requests."""
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(query).casefold()).strip()
+    if not normalized:
+        return "ambiguous"
+    if normalized in AMBIGUOUS_REQUESTS:
+        return "ambiguous"
+    if any(term in normalized.split() for term in FOOD_ASSISTANCE_TERMS):
+        return "food"
+    return "irrelevant"
+
+
+def classify_appointment_status(resource: pd.Series | dict) -> str:
+    """Classify appointment information using only published hours and notes."""
+    text = " ".join(
+        str(resource.get(field, "") or "").casefold()
+        for field in ("hours", "notes")
+    )
+    if not text.strip():
+        return "unknown"
+
+    required_patterns = (
+        r"\bappointments?\s+(?:are\s+)?required\b",
+        r"\bby appointment only\b",
+        r"\bappointment is required\b",
+        r"\bappointments?\s*\(required\)",
+        r"\bschedule (?:an? )?appointments?\b",
+        r"\bcall .*schedule (?:an? )?appointments?\b",
+        r"\bschedule via\b",
+        r"\bcall (?:to )?schedule\b",
+    )
+    if any(re.search(pattern, text) for pattern in required_patterns):
+        return "required"
+
+    recommended_patterns = (
+        r"\bappointment encouraged\b",
+        r"\bappointments? encouraged\b",
+        r"\bappointments? recommended\b",
+        r"\bappointment recommended\b",
+    )
+    if any(re.search(pattern, text) for pattern in recommended_patterns):
+        return "recommended"
+
+    walk_in_patterns = (
+        r"\bwalk[- ]?ins?(?:\s+(?:are\s+)?accepted)?\b",
+        r"\bno appointment(?:s)? (?:is|are )?needed\b",
+        r"\bno appointment(?:s)? (?:is|are )?necessary\b",
+        r"\bno appointment\b",
+        r"\bwithout an appointment\b",
+    )
+    if any(re.search(pattern, text) for pattern in walk_in_patterns):
+        return "walk_in"
+    return "unknown"
+
+
+def is_appointment_query(query: str) -> bool:
+    normalized = str(query).casefold()
+    return "appointment" in normalized or "walk-in" in normalized or "walk in" in normalized
+
+
+def rank_appointment_results(resources: pd.DataFrame, query: str) -> pd.DataFrame:
+    """Prioritize resources whose hours or notes document the requested condition."""
+    if resources.empty:
+        return resources
+
+    ranked = resources.copy()
+    ranked["_appointment_status"] = ranked.apply(
+        classify_appointment_status, axis=1
+    )
+    normalized = str(query).casefold()
+
+    if "without" in normalized or "no appointment" in normalized or "walk" in normalized or "optional" in normalized:
+        ordered_statuses = ["walk_in"]
+    elif "recommend" in normalized or "encourage" in normalized:
+        ordered_statuses = ["recommended"]
+    elif "require" in normalized or "mandatory" in normalized or "by appointment" in normalized:
+        ordered_statuses = ["required"]
+    else:
+        ordered_statuses = ["required", "recommended", "walk_in", "unknown"]
+
+    pieces = [
+        ranked[ranked["_appointment_status"] == status].copy()
+        for status in ordered_statuses
+        if not ranked[ranked["_appointment_status"] == status].empty
+    ]
+    if len(ordered_statuses) == 1:
+        return pieces[0].drop(columns=["_appointment_status"]) if pieces else resources.iloc[0:0].copy()
+    if pieces:
+        return pd.concat(pieces).drop(columns=["_appointment_status"]).head(5)
+    return ranked.drop(columns=["_appointment_status"]).head(5)
+
+
 # Rank by cosine similarity, then apply the user's city/type constraints and keep five.
 def semantic_search(
     resources: pd.DataFrame,
@@ -214,7 +421,27 @@ def semantic_search(
     selected_city: str,
     selected_type: str,
 ) -> pd.DataFrame:
-    """Filter eligible resources and return the five closest by cosine similarity."""
+    """Application-level semantic retrieval with query validation and intent ranking."""
+    query_type = validate_retrieval_query(query)
+    if query_type in {"ambiguous", "irrelevant"}:
+        return resources.iloc[0:0].copy()
+
+    ranked = semantic_search_raw(resources, query, selected_city, selected_type)
+    if not ranked.empty and is_appointment_query(query):
+        ranked = rank_appointment_results(ranked, query)
+    return ranked
+
+
+def semantic_search_raw(
+    resources: pd.DataFrame,
+    query: str,
+    selected_city: str,
+    selected_type: str,
+) -> pd.DataFrame:
+    """Return raw cosine-similarity matches above the relevance cutoff."""
+    query = str(query).strip()
+    if not query:
+        return resources.iloc[0:0].copy()
     # Load the shared model and retrieve embeddings for every resource in this view.
     model = load_embedding_model(EMBEDDING_MODEL_NAME)
     resource_embeddings = embed_resources(
@@ -240,12 +467,12 @@ def semantic_search(
     if selected_type != "All food resources":
         ranked = ranked[ranked["type_display"] == selected_type]
 
-    # Sort strongest matches first and break ties consistently by location and name.
-    return ranked.sort_values(
+    ranked = ranked.sort_values(
         ["_similarity_score", "city", "name"],
         ascending=[False, True, True],
         kind="stable",
-    ).head(5)
+    )
+    return ranked[ranked["_similarity_score"] >= SEMANTIC_MIN_SIMILARITY].head(5)
 
 
 # Read the API key and prepare session-local history and retrieved records for Gemini.
@@ -277,6 +504,11 @@ def build_retrieval_query(
 
 def format_resource_context(resources: pd.DataFrame) -> str:
     # Convert the selected records into structured JSON for Gemini's input prompt.
+    if resources.empty:
+        return (
+            "[]\nNo strong matching resource records were found. "
+            "Do not recommend an organization merely because it is in the directory."
+        )
     records = []
     for _, resource in resources.iterrows():
         record = {}
@@ -373,12 +605,25 @@ def clean_value(value: str, fallback: str = "Not listed") -> str:
 
 def format_status(value: str) -> str:
     # Human-readable source labels make confirmation limits clear to app users.
-    return STATUS_LABELS.get(value, "Source information; confirmation recommended")
+    return STATUS_LABELS.get(
+        value,
+        "Source information: the source status is not listed in the application's known labels; confirmation recommended.",
+    )
+
+
+def format_last_checked(value: str) -> str | None:
+    value = str(value).strip()
+    if not value:
+        return None
+    try:
+        parsed = pd.to_datetime(value, format="%Y-%m-%d")
+        return f"{parsed.strftime('%B')} {parsed.day}, {parsed.year}"
+    except ValueError:
+        return value
 
 
 # Shared card renderer preserves source details and notes in both tabs.
 def render_resource(resource: pd.Series, show_similarity: bool = False) -> None:
-    # A bordered container groups one resource's name, details, links, and source status.
     with st.container(border=True):
         heading_col, type_col = st.columns([4, 1])
         with heading_col:
@@ -392,36 +637,69 @@ def render_resource(resource: pd.Series, show_similarity: bool = False) -> None:
             ]
             address = ", ".join(part for part in address_parts if part)
             if address:
-                st.caption(address)
+                st.caption(f"Location · {address}")
         with type_col:
             st.markdown(f"**{resource['type_display']}**")
 
-        if resource["description"]:
+        if resource["description"] and len(resource["description"]) <= 190:
             st.write(resource["description"])
+        elif resource["description"]:
+            with st.expander("Service description"):
+                st.write(resource["description"])
 
         detail_cols = st.columns(2)
         with detail_cols[0]:
-            st.markdown("**Published hours**")
-            st.write(resource["hours"] or "Not listed — contact the organization.")
-        with detail_cols[1]:
-            st.markdown("**Phone**")
-            if resource["phone"]:
-                st.markdown(f"[{resource['phone']}](tel:{resource['phone']})")
+            if resource["hours"]:
+                st.markdown(f"**Hours**  \n{resource['hours']}")
             else:
-                st.write("Not listed")
+                st.caption("Hours not listed; contact the organization.")
+        with detail_cols[1]:
+            if resource["phone"]:
+                st.markdown(f"Phone: [{resource['phone']}](tel:{resource['phone']})")
 
-        if resource["notes"]:
-            st.info(resource["notes"])
+        appointment_status = classify_appointment_status(resource)
+        if resource["resource_type"] == "food_shelf":
+            appointment_labels = {
+                "required": "Appointment required",
+                "recommended": "Appointment recommended",
+                "walk_in": "No appointment needed / walk-ins accepted",
+                "unknown": "Appointment details not listed",
+            }
+            st.caption(f"Visit details: {appointment_labels[appointment_status]}")
 
         link_cols = st.columns(2)
-        with link_cols[0]:
-            if resource["website_url"]:
-                st.markdown(f"[Organization website ↗]({resource['website_url']})")
-        with link_cols[1]:
-            if resource["source_url"]:
-                st.markdown(f"[Listing source ↗]({resource['source_url']})")
+        if resource["website_url"]:
+            with link_cols[0]:
+                st.link_button(
+                    "Organization website ↗",
+                    resource["website_url"],
+                    use_container_width=True,
+                )
+        if resource["source_url"]:
+            with link_cols[1]:
+                st.link_button(
+                    "Listing source ↗",
+                    resource["source_url"],
+                    use_container_width=True,
+                )
 
-        st.caption(f"Source status: {format_status(resource['verification_status'])}")
+        if (
+            resource["notes"]
+            or len(resource["description"]) > 190
+            or resource["verification_status"]
+            or resource["last_checked"]
+        ):
+            with st.expander("Eligibility, source, and listing details"):
+                if resource["notes"]:
+                    st.write(resource["notes"])
+                st.caption(format_status(resource["verification_status"]))
+                last_checked = format_last_checked(resource["last_checked"])
+                if last_checked:
+                    st.caption(
+                        f"Listing last reviewed: {last_checked}. "
+                        "This does not necessarily mean the organization confirmed it."
+                    )
+
         if show_similarity:
             st.caption(f"Cosine similarity score: {resource['_similarity_score']:.3f}")
 
@@ -471,16 +749,16 @@ def filter_resources(
 
 
 # Load the database once for both tabs and keep the existing pilot-directory notice visible.
-st.title("🥕 Community Essentials Navigator")
-st.markdown(
-    "Find food shelves and other food assistance resources in the Twin Cities. "
-    "Search by organization, city, ZIP code, service, or a word describing what you need."
+st.title("Community Essentials Navigator")
+st.markdown("**Connecting Twin Cities communities with food assistance resources.**")
+st.caption(
+    "Explore local food shelves, free community meals, and food distributions. "
+    "Search the directory or ask the Navigator for help."
 )
 
 st.warning(
-    "This is a small pilot directory, not a complete or real-time listing. "
-    "Hours, appointment rules, eligibility, and food availability can change. "
-    "Please contact an organization or check its website before visiting."
+    "**Pilot directory:** This is limited, not real-time. Hours and availability can change; "
+    "confirm important details directly with the organization."
 )
 
 # Load the dataset once per Streamlit rerun cache cycle and stop safely on load failure.
@@ -525,11 +803,9 @@ with search_tab:
             "Type of food assistance", ["All food resources", *resource_types]
         )
 
-        st.divider()
-        st.subheader("Search more broadly")
-        st.write("Our pilot database contains only a small selection of local listings.")
-        for directory_name, directory_url in FOOD_FINDER_URLS.items():
-            st.markdown(f"[{directory_name} ↗]({directory_url})")
+        with st.expander("More food directories"):
+            for directory_name, directory_url in FOOD_FINDER_URLS.items():
+                st.markdown(f"[{directory_name} ↗]({directory_url})")
 
     # Semantic mode degrades to an empty result set with a clear model-loading message.
     # Keyword mode and the rest of the app remain available if this model is unavailable.
@@ -565,10 +841,17 @@ with search_tab:
     if semantic_error:
         st.error(semantic_error)
     elif filtered.empty:
-        st.info(
-            "No resources in this small directory matched those filters. "
-            "Try a different city or search term, or use one of the larger food-finder directories in the sidebar."
-        )
+        if search_mode == "Semantic" and search_query.strip():
+            st.info(
+                "We couldn't find any strongly relevant matches in our current directory. "
+                "Try describing the type of food assistance you need differently, or explore "
+                "one of the larger food-resource directories below."
+            )
+        else:
+            st.info(
+                "No resources matched those filters. Try a different city or search term, "
+                "or explore one of the larger food-resource directories below."
+            )
     else:
         st.subheader(f"Food resources ({len(filtered)})")
         for _, resource in filtered.iterrows():
@@ -604,16 +887,15 @@ with search_tab:
 # Conversational RAG: retrieve supporting records locally, then ask Gemini to explain them.
 with assistant_tab:
     st.subheader("Ask the Navigator")
-    st.caption(
-        "Ask about food assistance and use the optional filters to narrow retrieved results."
-    )
-    st.caption(
-        "Messages and retrieved resource details are sent to Google's Gemini API. "
-        "Avoid entering unnecessary identifying or sensitive information. Conversation "
-        "history stays in this Streamlit session and is not intentionally saved to a "
-        "permanent application database. Requests use `store=False` to opt out of "
-        "storing Interactions API objects; Google may still process or log API requests."
-    )
+    st.caption("Ask about food shelves, free meals, or grocery distributions.")
+    with st.expander("Privacy and how answers are generated"):
+        st.caption(
+            "Messages and retrieved resource details are sent to Google's Gemini API. "
+            "Avoid entering unnecessary identifying or sensitive information. Conversation "
+            "history stays in this Streamlit session and is not intentionally saved to a "
+            "permanent application database. Requests use `store=False`; Google may still "
+            "process or log API requests."
+        )
 
     # I kept having API issues at the beginning, so I added a check for the key and a user-facing error message. The search tab continues to work without the key.
     # The Gemini key is read once for this rerun; missing configuration blocks chat only.
@@ -627,7 +909,7 @@ with assistant_tab:
 
     # Chat messages live in Streamlit session state and may contain cited resource IDs.
     chat_messages = st.session_state.setdefault("navigator_chat_messages", [])
-    controls = st.columns([1, 5])
+    controls = st.columns([1, 1, 1])
     with controls[0]:
         if st.button("Clear chat", key="clear_navigator_chat"):
             st.session_state["navigator_chat_messages"] = []
@@ -638,11 +920,37 @@ with assistant_tab:
             ["All cities", *cities],
             key="navigator_chat_city",
         )
-    chat_type = st.selectbox(
-        "Limit results to resource type",
-        ["All food resources", *resource_types],
-        key="navigator_chat_type",
-    )
+    with controls[2]:
+        chat_type = st.selectbox(
+            "Resource type",
+            ["All food resources", *resource_types],
+            key="navigator_chat_type",
+        )
+
+    if not chat_messages:
+        st.markdown("### What can I help you find?")
+        st.write(
+            "Describe the type of food assistance you're looking for, and I'll help "
+            "explore resources in our directory."
+        )
+        suggested_questions = [
+            "Where can I get free groceries near Minneapolis?",
+            "I'm looking for free meals during the week.",
+            "Which food shelves are in St. Paul?",
+            "Are there any food distributions on Saturdays?",
+            "Where can I find food assistance near Bloomington?",
+            "Which resources require an appointment?",
+        ]
+        with st.expander("Try a sample question", expanded=True):
+            question_cols = st.columns(2)
+            for index, question in enumerate(suggested_questions):
+                if question_cols[index % 2].button(
+                    question,
+                    key=f"suggested_question_{index}",
+                    use_container_width=True,
+                ):
+                    st.session_state["navigator_pending_prompt"] = question
+                    st.rerun()
 
     for message in chat_messages:
         with st.chat_message(message["role"]):
@@ -654,10 +962,12 @@ with assistant_tab:
                     if not matching_resource.empty:
                         render_resource(matching_resource.iloc[0])
 
-    prompt = st.chat_input(
-        "Ask about food shelves, meals, hours, or how to get help",
-        key="navigator_chat_input",
-    )
+    prompt = st.session_state.pop("navigator_pending_prompt", None)
+    if prompt is None:
+        prompt = st.chat_input(
+            "Ask about food shelves, meals, hours, or how to get help",
+            key="navigator_chat_input",
+        )
     if prompt:
         # Render the user's message immediately before running retrieval and generation.
         with st.chat_message("user"):
@@ -672,24 +982,24 @@ with assistant_tab:
         else:
             prior_messages = list(chat_messages)
             try:
-                with st.spinner("Searching resources and preparing an answer..."):
-                    # Expand short follow-ups, retrieve nearby records locally, and
-                    # combine those records with bounded conversation history for Gemini.
-                    retrieval_query = build_retrieval_query(prior_messages, prompt)
-                    retrieved_resources = semantic_search(
-                        resources,
-                        retrieval_query,
-                        chat_city,
-                        chat_type,
-                    )
-                    gemini_input = build_gemini_input(
-                        prior_messages,
-                        prompt,
-                        retrieved_resources,
-                        chat_city,
-                        chat_type,
-                    )
-                    answer = generate_gemini_response(gemini_input, api_key)
+                with st.chat_message("assistant"):
+                    with st.spinner("Navigator is thinking..."):
+                        # Expand short follow-ups, retrieve locally, then ask Gemini.
+                        retrieval_query = build_retrieval_query(prior_messages, prompt)
+                        retrieved_resources = semantic_search(
+                            resources,
+                            retrieval_query,
+                            chat_city,
+                            chat_type,
+                        )
+                        gemini_input = build_gemini_input(
+                            prior_messages,
+                            prompt,
+                            retrieved_resources,
+                            chat_city,
+                            chat_type,
+                        )
+                        answer = generate_gemini_response(gemini_input, api_key)
 
                 chat_messages.append({"role": "user", "content": prompt})
                 chat_messages.append(
